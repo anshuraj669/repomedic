@@ -1,4 +1,5 @@
 import type { LlmSession } from "@/lib/llm";
+import { provable } from "@/lib/metrics";
 import { runCheck } from "@/lib/sandbox";
 import type { CrossCheck, RepoConfig, Snapshot } from "@/lib/types";
 import type { Workspace } from "@/lib/workspace";
@@ -105,8 +106,4 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): { checks: C
 
 function fmtTests(s: Snapshot) {
   return s.test.tests ? `${s.test.tests.passed} passed, ${s.test.tests.failed} failed` : `exit ${s.test.exitCode}`;
-}
-
-export function provable(findings: { source: string }[] | undefined): number {
-  return (findings ?? []).filter((f) => f.source === "check").length;
 }

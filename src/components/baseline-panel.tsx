@@ -1,4 +1,5 @@
 import type { Baseline } from "@/lib/types";
+import { provable } from "@/lib/metrics";
 
 export function BaselinePanel({ baseline }: { baseline: Baseline }) {
   const b = baseline;
@@ -28,10 +29,12 @@ export function BaselinePanel({ baseline }: { baseline: Baseline }) {
       hint: b.a11y.skipped ?? impactLine(b.a11y.byImpact),
     },
     b.docs && {
-      label: "Stale doc statements",
-      value: b.docs.skipped ? "n/a" : String(b.docs.findings.length),
-      tone: b.docs.skipped ? "muted" : b.docs.findings.length ? "bad" : "good",
-      hint: b.docs.skipped ?? (b.config.docs ?? []).join(", "),
+      label: "Provably stale docs",
+      value: b.docs.skipped ? "n/a" : String(provable(b.docs.findings)),
+      tone: b.docs.skipped ? "muted" : provable(b.docs.findings) ? "bad" : "good",
+      hint:
+        b.docs.skipped ??
+        `+${b.docs.findings.length - provable(b.docs.findings)} from model review · ${(b.config.docs ?? []).join(", ")}`,
     },
     {
       label: "Outdated packages",

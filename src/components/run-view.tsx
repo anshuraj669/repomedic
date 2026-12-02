@@ -32,8 +32,12 @@ export function RunView({ id }: { id: string }) {
     if (ev.ok) {
       const rows = (await ev.json()) as EventJson[];
       if (rows.length) {
-        lastEvent.current = rows[rows.length - 1].id;
-        setEvents((prev) => [...prev, ...rows]);
+        lastEvent.current = Math.max(lastEvent.current, rows[rows.length - 1].id);
+        // Overlapping polls (or React's dev double-effects) can return the same rows twice.
+        setEvents((prev) => {
+          const last = prev.length ? prev[prev.length - 1].id : 0;
+          return [...prev, ...rows.filter((r) => r.id > last)];
+        });
       }
     }
     return body.run.status;
