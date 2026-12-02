@@ -153,5 +153,6 @@ export function describeLlmError(err: unknown): string {
   if (err instanceof Anthropic.BadRequestError) return `Anthropic rejected the request: ${err.message}`;
   if (err instanceof Anthropic.APIConnectionError) return "could not reach the Anthropic API";
   if (err instanceof Anthropic.APIError) return `Anthropic API error ${err.status}: ${err.message}`;
+  if (err instanceof Anthropic.AnthropicError) return `Anthropic client error (check the worker's API key): ${err.message}`;
   return err instanceof Error ? err.message : String(err);
 }
