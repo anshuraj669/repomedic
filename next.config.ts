@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Agent runs use child processes, Playwright and git; keep these out of the bundle.
+  serverExternalPackages: ["playwright-core", "@axe-core/playwright", "axe-core", "postgres"],
   turbopack: {
     rules: {
       "*.css": {
