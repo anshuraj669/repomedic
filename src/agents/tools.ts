@@ -15,6 +15,16 @@ export function workspaceTools(
   ws: Workspace,
   opts: { checks: Record<string, string>; onEdit?: (path: string) => void; writablePaths?: string[] },
 ) {
+  // The tool runner executes parallel tool calls concurrently. Two edits to the same file in one
+  // turn would each read the original and the last write would win, silently dropping changes.
+  // Mutations (and checks, which read the tree) therefore run one at a time, in call order.
+  let chain: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = chain.then(fn, fn);
+    chain = next.catch(() => undefined);
+    return next;
+  };
+
   const canWrite = (path: string) =>
     !opts.writablePaths || opts.writablePaths.includes(path.replace(/^\.\//, ""))
       ? null
@@ -77,30 +87,32 @@ export function workspaceTools(
     description:
       "Replace one exact occurrence of old_text with new_text in a file. old_text must match exactly once (include surrounding lines to make it unique). Do not include line-number prefixes from read_file.",
     inputSchema: z.object({ path: z.string(), old_text: z.string().min(1), new_text: z.string() }),
-    run: async ({ path, old_text, new_text }) => {
-      const denied = canWrite(path);
-      if (denied) return denied;
-      const text = await ws.read(path);
-      const count = text.split(old_text).length - 1;
-      if (count === 0) return `error: old_text not found in ${path}. Re-read the file and copy the text exactly.`;
-      if (count > 1) return `error: old_text occurs ${count} times in ${path}; include more context to make it unique.`;
-      await ws.write(path, text.replace(old_text, () => new_text));
-      opts.onEdit?.(path);
-      return `edited ${path}`;
-    },
+    run: ({ path, old_text, new_text }) =>
+      serial(async () => {
+        const denied = canWrite(path);
+        if (denied) return denied;
+        const text = await ws.read(path);
+        const count = text.split(old_text).length - 1;
+        if (count === 0) return `error: old_text not found in ${path}. Re-read the file and copy the text exactly.`;
+        if (count > 1) return `error: old_text occurs ${count} times in ${path}; include more context to make it unique.`;
+        await ws.write(path, text.replace(old_text, () => new_text));
+        opts.onEdit?.(path);
+        return `edited ${path}`;
+      }),
   });
 
   const writeFile = betaZodTool({
     name: "write_file",
     description: "Create a new file or fully overwrite a small file. Prefer edit_file for existing files.",
     inputSchema: z.object({ path: z.string(), content: z.string() }),
-    run: async ({ path, content }) => {
-      const denied = canWrite(path);
-      if (denied) return denied;
-      await ws.write(path, content);
-      opts.onEdit?.(path);
-      return `wrote ${path} (${content.length} chars)`;
-    },
+    run: ({ path, content }) =>
+      serial(async () => {
+        const denied = canWrite(path);
+        if (denied) return denied;
+        await ws.write(path, content);
+        opts.onEdit?.(path);
+        return `wrote ${path} (${content.length} chars)`;
+      }),
   });
 
   const checkNames = Object.keys(opts.checks);
@@ -108,12 +120,13 @@ export function workspaceTools(
     name: "run_check",
     description: `Run one of the repository's own checks and get the last lines of output. Available: ${checkNames.join(", ") || "none"}.`,
     inputSchema: z.object({ check: z.string().describe(checkNames.join(" | ")) }),
-    run: async ({ check }) => {
-      const cmd = opts.checks[check];
-      if (!cmd) return `unknown check "${check}". Available: ${checkNames.join(", ")}`;
-      const r = await exec(cmd, ws.dir, { timeoutMs: 6 * 60_000 });
-      return `exit code ${r.exitCode}\n${tail(r.output, 70)}`;
-    },
+    run: ({ check }) =>
+      serial(async () => {
+        const cmd = opts.checks[check];
+        if (!cmd) return `unknown check "${check}". Available: ${checkNames.join(", ")}`;
+        const r = await exec(cmd, ws.dir, { timeoutMs: 6 * 60_000 });
+        return `exit code ${r.exitCode}\n${tail(r.output, 70)}`;
+      }),
   });
 
   return [listFiles, readFile, search, editFile, writeFile, ...(checkNames.length ? [runCheckTool] : [])];

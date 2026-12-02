@@ -118,6 +118,9 @@ export function TaskCard({ task }: { task: TaskJson }) {
                   {plan.findings.map((f, i) => (
                     <li key={i}>
                       <code className="font-mono">{f.file}</code> › {f.section}: “{f.claim}” <span className="text-zinc-400">→ {f.reality}</span>
+                      <span className="ml-1 rounded border border-zinc-700 px-1 text-[10px] uppercase text-zinc-400">
+                        {f.source === "check" ? "proven" : "model review"}
+                      </span>
                     </li>
                   ))}
                 </ul>

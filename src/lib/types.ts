@@ -54,6 +54,8 @@ export interface DocsFinding {
   claim: string;
   reality: string;
   severity: "low" | "medium" | "high";
+  /** "check": proven by a deterministic rule (counted in evidence). "model": found by Claude's review (shown, not counted). */
+  source: "check" | "model";
 }
 
 export interface DocsReport {

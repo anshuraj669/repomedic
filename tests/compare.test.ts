@@ -54,7 +54,7 @@ describe("compareSnapshots", () => {
   it("does not block on docs drift (the docs agent fixes it in the same PR)", () => {
     const r = compareSnapshots(
       snap({ docs: { findings: [] } }),
-      snap({ docs: { findings: [{ file: "README.md", section: "x", claim: "a", reality: "b", severity: "high" }] } }),
+      snap({ docs: { findings: [{ file: "README.md", section: "x", claim: "a", reality: "b", severity: "high", source: "check" }] } }),
     );
     expect(r.regressed).toBe(false);
     expect(r.checks.find((c) => c.name === "docs")?.status).toBe("regressed");

@@ -307,11 +307,16 @@ async function runTask(ctx: RunCtx, task: Task): Promise<void> {
   if (ctx.opts.agents.docs && config.docs?.length && verified && !isDocsTask) {
     const changed = await ws.changedFiles();
     const docsNow = await checkDocs(ws, config, llm, changed);
-    const known = new Set((baseline.docs?.findings ?? []).map(findingKey));
+    // Only drift this change caused belongs in this PR. Deterministic findings have stable keys, so
+    // "new since baseline" is meaningful for them; model findings vary between runs, so they are
+    // only pulled in when they are about the upgraded package itself.
+    const known = new Set((baseline.docs?.findings ?? []).filter((f) => f.source === "check").map(findingKey));
+    const pkgNames =
+      task.plan.kind === "deps" ? [task.plan.package, task.plan.package.replace(/^@[\w-]+\//, "")].map((n) => n.toLowerCase()) : [];
     const related = docsNow.findings.filter(
       (f) =>
-        !known.has(findingKey(f)) ||
-        (task.plan.kind === "deps" && `${f.claim} ${f.reality}`.toLowerCase().includes(task.plan.package.toLowerCase())),
+        (f.source === "check" && !known.has(findingKey(f))) ||
+        pkgNames.some((n) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(`${f.claim} ${f.reality}`)),
     );
     if (related.length) {
       await logEvent(runId, "docs-agent", `${related.length} doc statement(s) affected by this change; updating`, {
@@ -426,9 +431,16 @@ async function goalMet(
     if (after.a11y.total >= b) return { ok: false, reason: `violations did not go down (${b} → ${after.a11y.total})` };
     return { ok: true };
   }
-  const b = before.docs?.findings.length ?? 0;
-  const a = after.docs?.findings.length ?? 0;
-  if (a >= b) return { ok: false, reason: `stale doc statements did not go down (${b} → ${a})` };
+  // Every provable finding must be fixed, and the edit must not introduce new ones (e.g. a broken code fence).
+  const beforeKeys = new Set((before.docs?.findings ?? []).filter((f) => f.source === "check").map(findingKey));
+  const remaining = (after.docs?.findings ?? []).filter((f) => f.source === "check");
+  const introduced = remaining.filter((f) => !beforeKeys.has(findingKey(f)));
+  if (introduced.length) {
+    return { ok: false, reason: `the edit introduced new problems: ${introduced.map((f) => `${f.file}: ${f.reality}`).join("; ")}` };
+  }
+  if (remaining.length) {
+    return { ok: false, reason: `still stale: ${remaining.map((f) => `${f.claim} (${f.reality})`).join("; ")}` };
+  }
   return { ok: true };
 }
 

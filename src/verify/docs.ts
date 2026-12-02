@@ -40,6 +40,19 @@ export async function deterministicDocsCheck(ws: Workspace, config: RepoConfig):
       return before ? before[before.length - 1].replace(/^#+\s+/, "") : "(top)";
     };
 
+    // Structural integrity: an unclosed code fence swallows the rest of the document when rendered.
+    const fences = text.match(/^\s*(```|~~~)/gm)?.length ?? 0;
+    if (fences % 2 === 1) {
+      findings.push({
+        file: doc,
+        section: "(document)",
+        claim: "code fences",
+        reality: `${fences} code fence markers: one block is never closed`,
+        severity: "high",
+        source: "check",
+      });
+    }
+
     for (const m of text.matchAll(/npm run ([\w:.-]+)/g)) {
       if (!scripts.includes(m[1])) {
         findings.push({
@@ -48,6 +61,7 @@ export async function deterministicDocsCheck(ws: Workspace, config: RepoConfig):
           claim: `\`npm run ${m[1]}\``,
           reality: `package.json has no "${m[1]}" script (available: ${scripts.join(", ") || "none"})`,
           severity: "high",
+          source: "check",
         });
       }
     }
@@ -62,6 +76,7 @@ export async function deterministicDocsCheck(ws: Workspace, config: RepoConfig):
           claim: `\`${m[1]}\``,
           reality: "this path does not exist in the repository",
           severity: "medium",
+          source: "check",
         });
       }
     }
@@ -75,6 +90,7 @@ export async function deterministicDocsCheck(ws: Workspace, config: RepoConfig):
           claim: `environment variable \`${v}\``,
           reality: "no code in the repository reads this variable",
           severity: "medium",
+          source: "check",
         });
       }
     }
@@ -97,6 +113,7 @@ export async function deterministicDocsCheck(ws: Workspace, config: RepoConfig):
             claim: m[0],
             reality: `package.json depends on ${name}@${range}`,
             severity: "high",
+            source: "check",
           });
         }
       }
@@ -150,7 +167,7 @@ export async function semanticDocsCheck(
       "An empty list is the correct answer when the docs are accurate.",
     prompt: `${docBlocks.join("\n\n")}\n\n<source>\n${codeBlocks.join("\n\n")}\n</source>`,
   });
-  return out.findings.filter((f) => docs.includes(f.file));
+  return out.findings.filter((f) => docs.includes(f.file)).map((f) => ({ ...f, source: "model" as const }));
 }
 
 export async function checkDocs(

@@ -44,6 +44,15 @@ describe("deterministicDocsCheck", () => {
   });
 });
 
+describe("markdown integrity", () => {
+  it("flags an unclosed code fence (the corruption a bad edit can cause)", async () => {
+    await fs.writeFile(path.join(dir, "BROKEN.md"), "# T\n```bash\nnpm test\n```\nnpm test\n```\n");
+    const ws = new Workspace(dir, "acme", "shop");
+    const findings = await deterministicDocsCheck(ws, { docs: ["BROKEN.md"] });
+    expect(findings.map((f) => f.claim)).toContain("code fences");
+  });
+});
+
 describe("Workspace.resolve", () => {
   it("blocks path traversal and .git access", () => {
     const ws = new Workspace(dir, "acme", "shop");

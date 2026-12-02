@@ -85,12 +85,15 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): { checks: C
   if (after.docs) {
     if (after.docs.skipped) checks.push({ name: "docs", status: "skipped", detail: after.docs.skipped });
     else {
-      const b = before.docs?.findings.length ?? 0;
-      const a = after.docs.findings.length;
+      // Only deterministic findings are counted: they are reproducible. Model-review findings are reported alongside.
+      const b = provable(before.docs?.findings);
+      const a = provable(after.docs.findings);
+      const bm = (before.docs?.findings.length ?? 0) - b;
+      const am = after.docs.findings.length - a;
       checks.push({
         name: "docs",
         status: a < b ? "improved" : a > b ? "regressed" : a === 0 ? "pass" : "unchanged",
-        detail: `${b} → ${a} stale doc statements`,
+        detail: `${b} → ${a} provably stale statements (model review: ${bm} → ${am})`,
       });
     }
   }
@@ -102,4 +105,8 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): { checks: C
 
 function fmtTests(s: Snapshot) {
   return s.test.tests ? `${s.test.tests.passed} passed, ${s.test.tests.failed} failed` : `exit ${s.test.exitCode}`;
+}
+
+export function provable(findings: { source: string }[] | undefined): number {
+  return (findings ?? []).filter((f) => f.source === "check").length;
 }
