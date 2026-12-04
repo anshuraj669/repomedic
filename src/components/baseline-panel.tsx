@@ -15,12 +15,12 @@ export function BaselinePanel({ baseline }: { baseline: Baseline }) {
       value: b.test.skipped
         ? "n/a"
         : b.test.tests
-          ? `${b.test.tests.passed} pass / ${b.test.tests.failed} fail`
+          ? `${b.test.tests.passed}/${b.test.tests.passed + b.test.tests.failed} pass`
           : b.test.ok
             ? "passing"
             : "failing",
       tone: b.test.skipped ? "muted" : b.test.ok ? "good" : "bad",
-      hint: b.test.command || b.test.skipped,
+      hint: b.test.skipped ?? (b.test.tests?.failed ? `${b.test.tests.failed} failing · ${b.test.command}` : b.test.command),
     },
     b.a11y && {
       label: "WCAG violations",
@@ -34,13 +34,16 @@ export function BaselinePanel({ baseline }: { baseline: Baseline }) {
       tone: b.docs.skipped ? "muted" : provable(b.docs.findings) ? "bad" : "good",
       hint:
         b.docs.skipped ??
-        `+${b.docs.findings.length - provable(b.docs.findings)} from model review · ${(b.config.docs ?? []).join(", ")}`,
+        `+${b.docs.findings.length - provable(b.docs.findings)} more from model review`,
     },
     {
       label: "Outdated packages",
       value: String(b.outdated.length),
       tone: b.outdated.length ? "warn" : "good",
-      hint: `${b.outdated.filter((d) => d.vulnerabilities.length).length} with known vulnerabilities`,
+      hint: (() => {
+        const vuln = b.outdated.filter((d) => d.vulnerabilities.length).length;
+        return vuln ? `${vuln} with known vulnerabilities` : "no known vulnerabilities";
+      })(),
     },
   ].filter(Boolean) as { label: string; value: string; tone: string; hint?: string }[];
 
@@ -53,13 +56,18 @@ export function BaselinePanel({ baseline }: { baseline: Baseline }) {
 
   return (
     <section aria-labelledby="baseline-heading" className="space-y-3">
-      <h2 id="baseline-heading" className="text-lg font-semibold">Baseline (measured before any change)</h2>
-      <ul className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div>
+        <h2 id="baseline-heading" className="text-lg font-semibold">Baseline</h2>
+        <p className="text-sm text-zinc-400">
+          Measured before any change{b.config.docs?.length ? <> · docs checked: <span className="font-mono text-zinc-300">{b.config.docs.join(", ")}</span></> : null}
+        </p>
+      </div>
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {cards.map((c) => (
           <li key={c.label} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
             <p className="text-xs text-zinc-400">{c.label}</p>
-            <p className={`mt-1 font-mono text-lg ${tone[c.tone]}`}>{c.value}</p>
-            {c.hint && <p className="mt-1 truncate text-xs text-zinc-500" title={c.hint}>{c.hint}</p>}
+            <p className={`mt-1 font-mono text-lg tabular-nums ${tone[c.tone]}`}>{c.value}</p>
+            {c.hint && <p className="mt-1 break-words text-xs leading-snug text-zinc-500">{c.hint}</p>}
           </li>
         ))}
       </ul>

@@ -25,11 +25,19 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-emerald-400 text-zinc-950 text-sm font-bold">+</span>
               RepoMedic
             </Link>
-            {process.env.NEXT_PUBLIC_SOURCE_URL && (
-              <a href={process.env.NEXT_PUBLIC_SOURCE_URL} className="text-sm text-zinc-400 hover:text-zinc-100">
-                Source on GitHub
-              </a>
-            )}
+            <div className="flex items-center gap-5 text-sm">
+              {process.env.NEXT_PUBLIC_SOURCE_URL && (
+                <a href={process.env.NEXT_PUBLIC_SOURCE_URL} className="text-zinc-400 hover:text-zinc-100">
+                  Source<span className="hidden sm:inline"> on GitHub</span>
+                </a>
+              )}
+              <Link
+                href="/#new-run-heading"
+                className="rounded-lg border border-emerald-400/40 px-3 py-1.5 font-medium text-emerald-300 hover:bg-emerald-400/10"
+              >
+                New run
+              </Link>
+            </div>
           </nav>
         </header>
         <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">

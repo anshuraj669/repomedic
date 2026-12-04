@@ -15,7 +15,24 @@ const CHECK_TONE: Record<CrossCheck["status"], string> = {
   skipped: "text-zinc-500",
 };
 
+const CHECK_ICON: Record<CrossCheck["status"], string> = {
+  pass: "✓",
+  improved: "↑",
+  unchanged: "=",
+  regressed: "↓",
+  fail: "✕",
+  skipped: "–",
+};
+
 const KIND_LABEL = { deps: "Dependency", a11y: "Accessibility", docs: "Docs" } as const;
+const KIND_TONE = { deps: "text-amber-300", a11y: "text-sky-300", docs: "text-pink-300" } as const;
+
+const ACCENT: Record<string, string> = {
+  passed: "border-l-emerald-400",
+  failed: "border-l-rose-400",
+  patching: "border-l-sky-400",
+  verifying: "border-l-violet-400",
+};
 
 export function TaskCard({ task }: { task: TaskJson }) {
   const [open, setOpen] = useState(false);
@@ -24,35 +41,58 @@ export function TaskCard({ task }: { task: TaskJson }) {
   const panelId = `task-${task.id}`;
 
   return (
-    <article className="rounded-xl border border-zinc-800 bg-zinc-900/60">
+    <article
+      className={`overflow-hidden rounded-xl border border-l-4 border-zinc-800 bg-zinc-900/60 ${ACCENT[task.status] ?? "border-l-zinc-700"}`}
+      aria-labelledby={`${panelId}-title`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <div className="min-w-0 space-y-1">
           <p className="text-xs uppercase tracking-wide text-zinc-400">
-            {KIND_LABEL[task.kind]} · risk {task.risk}
+            <span className={KIND_TONE[task.kind]}>{KIND_LABEL[task.kind]}</span> · risk {task.risk}
             {task.attempts > 1 && ` · ${task.attempts} attempts`}
           </p>
-          <h3 className="font-medium">{task.title}</h3>
-          {task.error && <p className="text-sm text-rose-300">{task.error}</p>}
+          <h3 id={`${panelId}-title`} className="font-medium">{task.title}</h3>
         </div>
         <div className="flex items-center gap-2">
           {task.prUrl && (
-            <a href={task.prUrl} className="rounded-lg bg-emerald-400 px-3 py-1 text-xs font-semibold text-zinc-950 hover:bg-emerald-300">
-              View PR
+            <a
+              href={task.prUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg bg-emerald-400 px-3 py-1 text-xs font-semibold text-zinc-950 hover:bg-emerald-300"
+            >
+              View PR <span aria-hidden>↗</span>
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
-          <StatusBadge status={task.status} label={task.status === "passed" ? "verified" : undefined} />
+          <StatusBadge status={task.status} label={task.status === "passed" ? "verified" : task.status === "failed" ? "rejected" : undefined} />
         </div>
       </div>
 
+      {task.error && (
+        <div className="mx-4 mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm">
+          <p className="text-rose-200">{task.error}</p>
+          {task.status === "failed" && (
+            <p className="mt-0.5 text-xs text-rose-200/70">RepoMedic would not force this change, so no pull request was opened.</p>
+          )}
+        </div>
+      )}
+
       {ev && (
         <div className="border-t border-zinc-800 px-4 py-3">
-          <h4 className="sr-only">Evidence report</h4>
+          <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Evidence report</h4>
           <ul className="grid gap-2 sm:grid-cols-2">
             {ev.crossChecks.map((c) => (
-              <li key={c.name} className="rounded-lg bg-zinc-950/60 px-3 py-2">
+              <li
+                key={c.name}
+                className={`rounded-lg px-3 py-2 ${c.status === "improved" ? "bg-emerald-400/10 ring-1 ring-emerald-400/30" : c.status === "regressed" ? "bg-rose-400/10 ring-1 ring-rose-400/30" : "bg-zinc-950/60"}`}
+              >
                 <p className="flex items-center justify-between text-xs">
                   <span className="capitalize text-zinc-400">{c.name}</span>
-                  <span className={`font-medium ${CHECK_TONE[c.status]}`}>{c.status}</span>
+                  <span className={`font-medium ${CHECK_TONE[c.status]}`}>
+                    <span aria-hidden className="mr-1">{CHECK_ICON[c.status]}</span>
+                    {c.status}
+                  </span>
                 </p>
                 <p className="mt-0.5 font-mono text-sm text-zinc-200">{c.detail}</p>
               </li>
@@ -71,9 +111,10 @@ export function TaskCard({ task }: { task: TaskJson }) {
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           aria-controls={panelId}
-          className="w-full px-4 py-2 text-left text-sm text-zinc-300 hover:bg-zinc-900"
+          className="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-zinc-300 hover:bg-zinc-900"
         >
-          {open ? "Hide details" : "Show plan, attempts and diff"}
+          <span>{open ? "Hide details" : `Show plan, attempts${task.diff ? " and diff" : ""}`}</span>
+          <span aria-hidden className={`text-zinc-500 transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
         </button>
         {open && (
           <div id={panelId} className="space-y-4 px-4 pb-4 text-sm">

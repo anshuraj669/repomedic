@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { looksLikeRepo } from "@/lib/format";
 
 const DEMO_REPO = process.env.NEXT_PUBLIC_DEMO_REPO ?? "";
 
@@ -13,10 +14,17 @@ export function NewRunForm() {
   const [openPullRequests, setOpenPullRequests] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [touched, setTouched] = useState(false);
+
+  const urlInvalid = repoUrl.trim() !== "" && !looksLikeRepo(repoUrl);
+  const noAgents = !agents.deps && !agents.a11y && !agents.docs;
+  const showUrlError = touched && urlInvalid;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setTouched(true);
     setError(null);
+    if (urlInvalid || noAgents) return;
     setSubmitting(true);
     try {
       const res = await fetch("/api/runs", {
@@ -37,18 +45,41 @@ export function NewRunForm() {
 
   return (
     <form onSubmit={submit} className="space-y-5 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-xl" aria-labelledby="new-run-heading">
-      <h2 id="new-run-heading" className="text-lg font-semibold">Start a maintenance run</h2>
+      <h2 id="new-run-heading" className="scroll-mt-6 text-lg font-semibold">Start a maintenance run</h2>
       <div className="space-y-2">
-        <label htmlFor="repo" className="block text-sm font-medium text-zinc-200">GitHub repository</label>
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor="repo" className="block text-sm font-medium text-zinc-200">GitHub repository</label>
+          {DEMO_REPO && repoUrl.trim() !== DEMO_REPO && (
+            <button
+              type="button"
+              onClick={() => {
+                setRepoUrl(DEMO_REPO);
+                setTouched(false);
+              }}
+              className="text-xs text-emerald-300 underline-offset-4 hover:underline"
+            >
+              Use the demo repo
+            </button>
+          )}
+        </div>
         <input
           id="repo"
           required
           value={repoUrl}
           onChange={(e) => setRepoUrl(e.target.value)}
+          onBlur={() => setTouched(true)}
           placeholder="https://github.com/owner/repo"
-          className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 font-mono text-sm placeholder:text-zinc-500 focus:border-emerald-400"
-          aria-describedby="repo-help"
+          spellCheck={false}
+          autoComplete="off"
+          aria-invalid={showUrlError || undefined}
+          className={`w-full rounded-lg border bg-zinc-950 px-3 py-2.5 font-mono text-sm placeholder:text-zinc-500 focus:border-emerald-400 ${showUrlError ? "border-rose-400" : "border-zinc-700"}`}
+          aria-describedby={showUrlError ? "repo-error repo-help" : "repo-help"}
         />
+        {showUrlError && (
+          <p id="repo-error" className="text-xs text-rose-300">
+            Enter a GitHub URL like https://github.com/owner/repo, or owner/repo.
+          </p>
+        )}
         <p id="repo-help" className="text-xs text-zinc-400">An npm project. Optional <code className="font-mono">.repomedic.json</code> sets build, test, start commands and routes to audit.</p>
       </div>
 
@@ -59,7 +90,10 @@ export function NewRunForm() {
           ["a11y", "Accessibility fixes", "axe-core audit of the running app, WCAG 2.2 AA"],
           ["docs", "Docs sync", "Finds docs that contradict the code and fixes them"],
         ] as const).map(([k, label, hint]) => (
-          <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-800 p-3 hover:border-zinc-700">
+          <label
+            key={k}
+            className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${agents[k] ? "border-emerald-400/40 bg-emerald-400/5" : "border-zinc-800 hover:border-zinc-700"}`}
+          >
             <input type="checkbox" checked={agents[k]} onChange={() => toggle(k)} className="mt-1 h-4 w-4 accent-emerald-400" />
             <span>
               <span className="block text-sm font-medium">{label}</span>
@@ -67,9 +101,10 @@ export function NewRunForm() {
             </span>
           </label>
         ))}
+        {noAgents && <p className="text-xs text-amber-300">Turn on at least one agent.</p>}
       </fieldset>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <label htmlFor="max" className="block text-sm font-medium text-zinc-200">Max upgrades</label>
           <select
@@ -77,17 +112,33 @@ export function NewRunForm() {
             value={maxUpgrades}
             onChange={(e) => setMaxUpgrades(Number(e.target.value))}
             disabled={!agents.deps}
+            aria-describedby="max-help"
             className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm disabled:opacity-50"
           >
             {[1, 2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>{n}</option>
             ))}
           </select>
+          <p id="max-help" className="text-xs text-zinc-500">
+            {agents.deps ? "Each upgrade is verified on its own branch." : "Only used by dependency upgrades."}
+          </p>
         </div>
-        <label className="flex cursor-pointer items-end gap-2 pb-2 text-sm">
-          <input type="checkbox" checked={openPullRequests} onChange={(e) => setOpenPullRequests(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
-          Open pull requests
-        </label>
+        <div className="space-y-2">
+          <span className="block text-sm font-medium text-zinc-200" aria-hidden>Output</span>
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm hover:border-zinc-700">
+            <input
+              type="checkbox"
+              checked={openPullRequests}
+              onChange={(e) => setOpenPullRequests(e.target.checked)}
+              aria-describedby="pr-help"
+              className="mt-0.5 h-4 w-4 accent-emerald-400"
+            />
+            <span>
+              Open pull requests
+              <span id="pr-help" className="block text-xs text-zinc-500">Verified changes only. Off: results stay on this page.</span>
+            </span>
+          </label>
+        </div>
       </div>
 
       {error && (
@@ -96,11 +147,13 @@ export function NewRunForm() {
 
       <button
         type="submit"
-        disabled={submitting}
-        className="w-full rounded-lg bg-emerald-400 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-emerald-300 disabled:opacity-60"
+        disabled={submitting || noAgents}
+        className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-60"
       >
+        {submitting && <span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-950/30 border-t-zinc-950" />}
         {submitting ? "Starting…" : "Run RepoMedic"}
       </button>
+      <p className="text-center text-xs text-zinc-500">A typical run takes about 5 minutes. You can watch it live.</p>
     </form>
   );
 }
