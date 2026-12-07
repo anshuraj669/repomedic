@@ -4,7 +4,9 @@
 
 RepoMedic is a team of Claude-powered agents that maintains a repository on its own. It upgrades dependencies, fixes accessibility (WCAG) violations, and keeps documentation in sync with the code. Then it **checks every change against all three**: a dependency upgrade gets re-audited for accessibility regressions, and the docs agent updates any documentation the change made wrong. Each pull request comes with an **Evidence Report**. Every number in it was measured by running the branch's build and tests and an axe-core audit of the served app. None of it is estimated by the model.
 
-> Built during the Zyrelyx Global AI Hackathon sprint (Dec 1–7, 2026).
+**Live demo:** https://repomedic-production.up.railway.app · **Demo target repo:** [repomedic-demo-shop](https://github.com/anshuraj669/repomedic-demo-shop)
+
+> Built for the Zyrelyx Global AI Hackathon (December 2026).
 
 ## Why
 
@@ -103,7 +105,7 @@ Built with open-source software and public APIs, used under their licenses:
 - [Octokit](https://github.com/octokit/rest.js), [Zod](https://zod.dev/), [semver](https://github.com/npm/node-semver), [Vitest](https://vitest.dev/), [tsx](https://github.com/privatenumber/tsx)
 - Release notes from the GitHub Releases API and package metadata from the npm registry
 
-All application code, prompts and agent logic in this repository were written during the hackathon sprint.
+All application code, prompts and agent logic in this repository were written during the hackathon.
 
 ## License
 
