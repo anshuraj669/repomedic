@@ -58,7 +58,7 @@ export class LlmSession {
       .where(eq(schema.runs.id, this.runId));
   }
 
-  private guard() {
+  protected guard() {
     if (this.spentUsd >= this.budgetUsd) {
       throw new BudgetExceededError(
         `run budget of $${this.budgetUsd.toFixed(2)} reached ($${this.spentUsd.toFixed(2)} spent)`,

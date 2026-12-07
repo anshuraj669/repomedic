@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { logEvent } from "@/lib/events";
 import { getRepoInfo, openPullRequest } from "@/lib/github";
@@ -27,9 +27,36 @@ import { checkDocs } from "@/verify/docs";
 import { compareSnapshots, takeSnapshot } from "@/verify/snapshot";
 import { patchAccessibility, patchDependency, patchDocs } from "./patcher";
 
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 
 class Cancelled extends Error {}
+
+type Say = (m: string, l?: "info" | "warn" | "error" | "success") => Promise<void>;
+
+/**
+ * Everything the pipeline touches outside this process: GitHub, the npm registry and the model.
+ * Production uses the real implementations; the integration tests swap in a local git remote,
+ * a fake registry and a scripted model, and run the rest of the pipeline unchanged.
+ */
+export interface RunDeps {
+  repoInfo(owner: string, repo: string): Promise<{ defaultBranch: string; canPush: boolean }>;
+  clone(runId: string, owner: string, repo: string, branch: string): Promise<Workspace>;
+  openPullRequest(args: Parameters<typeof openPullRequest>[0]): Promise<string>;
+  llm(runId: string): LlmSession;
+  scanOutdated(ws: Workspace): ReturnType<typeof scanOutdated>;
+  analyzeUpgrade(...args: Parameters<typeof analyzeUpgrade>): ReturnType<typeof analyzeUpgrade>;
+  bumpDependency(ws: Workspace, plan: DepsPlan, say: Say): Promise<boolean>;
+}
+
+export const defaultDeps: RunDeps = {
+  repoInfo: getRepoInfo,
+  clone: (runId, owner, repo, branch) => Workspace.clone(runId, owner, repo, branch),
+  openPullRequest,
+  llm: (runId) => new LlmSession(runId),
+  scanOutdated,
+  analyzeUpgrade,
+  bumpDependency,
+};
 
 interface RunCtx {
   runId: string;
@@ -40,6 +67,7 @@ interface RunCtx {
   defaultBranch: string;
   canPush: boolean;
   opts: (typeof schema.runs.$inferSelect)["options"];
+  deps: RunDeps;
 }
 
 async function setPhase(runId: string, phase: string) {
@@ -56,18 +84,18 @@ async function updateTask(id: string, patch: Partial<typeof schema.tasks.$inferI
 }
 
 /** Entry point called by the worker for one claimed run. */
-export async function executeRun(runId: string): Promise<void> {
+export async function executeRun(runId: string, deps: RunDeps = defaultDeps): Promise<void> {
   const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
   if (!run) return;
-  const llm = new LlmSession(runId);
+  const llm = deps.llm(runId);
   const log = (msg: string, level?: "info" | "warn" | "error" | "success") => logEvent(runId, "orchestrator", msg, { level });
 
   try {
     await setPhase(runId, "cloning");
-    const info = await getRepoInfo(run.owner, run.repo);
+    const info = await deps.repoInfo(run.owner, run.repo);
     const branch = run.branch || info.defaultBranch;
     await log(`Cloning ${run.owner}/${run.repo}@${branch}`);
-    const base = await Workspace.clone(runId, run.owner, run.repo, branch);
+    const base = await deps.clone(runId, run.owner, run.repo, branch);
     const baseSha = await base.headSha();
     await db.update(schema.runs).set({ baseSha, branch }).where(eq(schema.runs.id, runId));
 
@@ -88,7 +116,7 @@ export async function executeRun(runId: string): Promise<void> {
       docs: run.options.agents.docs,
       screenshots: true,
     });
-    const outdated = run.options.agents.deps ? await scanOutdated(base) : [];
+    const outdated = run.options.agents.deps ? await deps.scanOutdated(base) : [];
     const baseline: Baseline = { ...snap, outdated, config, packageManager: "npm" };
     await db.update(schema.runs).set({ baseline }).where(eq(schema.runs.id, runId));
     await logEvent(runId, "verifier", summarizeSnapshot(baseline, outdated.length), { level: "success" });
@@ -102,6 +130,7 @@ export async function executeRun(runId: string): Promise<void> {
       defaultBranch: branch,
       canPush: info.canPush,
       opts: run.options,
+      deps,
     };
     if (run.options.openPullRequests && !info.canPush) {
       await log("The configured GitHub token cannot push to this repository; patches will be shown here instead of opened as PRs.", "warn");
@@ -125,6 +154,7 @@ export async function executeRun(runId: string): Promise<void> {
       });
     }
 
+    await assertNotCancelled(runId);
     await db
       .update(schema.runs)
       .set({ status: "succeeded", phase: "done", finishedAt: new Date() })
@@ -142,10 +172,11 @@ export async function executeRun(runId: string): Promise<void> {
         finishedAt: new Date(),
       })
       .where(eq(schema.runs.id, runId));
+    // Tasks still waiting, and the one that was in flight, must not be left looking active.
     await db
       .update(schema.tasks)
-      .set({ status: "skipped", error: cancelled ? "run cancelled" : `run stopped: ${msg}` })
-      .where(and(eq(schema.tasks.runId, runId), eq(schema.tasks.status, "planned")));
+      .set({ status: "skipped", error: cancelled ? "run cancelled" : `run stopped: ${msg}`, updatedAt: new Date() })
+      .where(and(eq(schema.tasks.runId, runId), inArray(schema.tasks.status, ["planned", "patching", "verifying"])));
     await log(cancelled ? "Run cancelled" : `Run failed: ${msg}`, cancelled ? "warn" : "error");
   } finally {
     await cleanupRun(runId).catch(() => {});
@@ -173,7 +204,7 @@ async function planTasks(ctx: RunCtx): Promise<Task[]> {
     await logEvent(runId, "deps-agent", `Reading release notes for ${candidates.map((c) => c.name).join(", ")}`);
     const analyses = await Promise.all(
       candidates.map((dep) =>
-        analyzeUpgrade(dep, base, llm).catch(async (err) => {
+        ctx.deps.analyzeUpgrade(dep, base, llm).catch(async (err) => {
           await logEvent(runId, "deps-agent", `Could not analyze ${dep.name}: ${describeLlmError(err)}`, { level: "warn" });
           return null;
         }),
@@ -252,7 +283,7 @@ async function runTask(ctx: RunCtx, task: Task): Promise<void> {
   await say(`Started on branch ${branch}`);
 
   if (task.plan.kind === "deps") {
-    const ok = await bumpDependency(ws, task.plan, say);
+    const ok = await ctx.deps.bumpDependency(ws, task.plan, say);
     if (!ok) return updateTask(task.id, { status: "failed", error: "npm could not install the new version" });
   }
 
@@ -359,10 +390,12 @@ async function runTask(ctx: RunCtx, task: Task): Promise<void> {
   }
 
   let prUrl: string | null = null;
+  // A cancel that arrived while this task was verifying must stop it before anything is pushed.
+  await assertNotCancelled(runId);
   if (ctx.opts.openPullRequests && ctx.canPush && filesChanged.length) {
     try {
       await ws.commitAndPush(branch, `${task.title}\n\nVerified by RepoMedic.`);
-      prUrl = await openPullRequest({
+      prUrl = await ctx.deps.openPullRequest({
         owner: ws.owner,
         repo: ws.repo,
         head: branch,
@@ -379,11 +412,7 @@ async function runTask(ctx: RunCtx, task: Task): Promise<void> {
   if (!filesChanged.length) await say("Verified with no file changes needed", "success");
 }
 
-async function bumpDependency(
-  ws: Workspace,
-  plan: DepsPlan,
-  say: (m: string, l?: "info" | "warn" | "error" | "success") => Promise<void>,
-): Promise<boolean> {
+async function bumpDependency(ws: Workspace, plan: DepsPlan, say: Say): Promise<boolean> {
   const pkg = (await ws.packageJson()) ?? {};
   const range =
     ((pkg.dependencies ?? {}) as Record<string, string>)[plan.package] ??

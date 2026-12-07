@@ -29,6 +29,8 @@ export class Workspace {
     public readonly dir: string,
     public readonly owner: string,
     public readonly repo: string,
+    /** Where branches are pushed. Defaults to the authenticated GitHub remote; tests use a local bare repo. */
+    private readonly pushRemote?: string,
   ) {}
 
   static async clone(runId: string, owner: string, repo: string, branch: string): Promise<Workspace> {
@@ -56,7 +58,7 @@ export class Workspace {
     await fs.rm(dir, { recursive: true, force: true });
     await fs.cp(this.dir, dir, { recursive: true, verbatimSymlinks: true });
     await git(dir, ["checkout", "-q", "-b", branch]);
-    return new Workspace(dir, this.owner, this.repo);
+    return new Workspace(dir, this.owner, this.repo, this.pushRemote);
   }
 
   async headSha(): Promise<string> {
@@ -78,7 +80,8 @@ export class Workspace {
   async commitAndPush(branch: string, message: string): Promise<void> {
     await git(this.dir, ["add", "-A"]);
     await git(this.dir, ["commit", "-q", "-m", message]);
-    await git(this.dir, ["push", "-q", authedRemote(this.owner, this.repo), `HEAD:refs/heads/${branch}`], 180_000);
+    const remote = this.pushRemote ?? authedRemote(this.owner, this.repo);
+    await git(this.dir, ["push", "-q", remote, `HEAD:refs/heads/${branch}`], 180_000);
   }
 
   resolve(rel: string): string {
