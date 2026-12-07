@@ -1,5 +1,10 @@
 import { NewRunForm } from "@/components/new-run-form";
 import { RecentRuns } from "@/components/recent-runs";
+import { FeaturedRun } from "@/components/featured-run";
+import { publicPrsAllowed } from "@/lib/env";
+
+// Reads the database (featured run) and runtime settings on each request.
+export const dynamic = "force-dynamic";
 
 const STEPS = [
   { n: "1", title: "Measure", body: "Clone, install, then measure the build, tests, an axe-core audit of the served app, and docs drift." },
@@ -36,8 +41,9 @@ export default function Home() {
             ))}
           </ol>
         </div>
-        <NewRunForm />
+        <NewRunForm publicPrs={publicPrsAllowed()} />
       </section>
+      <FeaturedRun />
       <RecentRuns />
     </div>
   );

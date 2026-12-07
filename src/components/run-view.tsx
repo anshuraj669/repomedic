@@ -203,11 +203,11 @@ export function RunView({ id }: { id: string }) {
               />
             )}
             {tasks.map((t) => (
-              <TaskCard key={t.id} task={t} />
+              <TaskCard key={t.id} task={t} events={events.filter((e) => e.taskId === t.id)} />
             ))}
           </section>
         </div>
-        <ActivityFeed events={events} live={active} />
+        <ActivityFeed events={events} live={active} traceUrl={`/api/runs/${id}/trace`} />
       </div>
     </div>
   );

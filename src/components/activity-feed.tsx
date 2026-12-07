@@ -28,7 +28,7 @@ const LEVEL_COLOR: Record<string, string> = {
 
 const NEAR_BOTTOM = 120;
 
-export function ActivityFeed({ events, live }: { events: EventJson[]; live: boolean }) {
+export function ActivityFeed({ events, live, traceUrl }: { events: EventJson[]; live: boolean; traceUrl?: string }) {
   const box = useRef<HTMLOListElement>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [pinned, setPinned] = useState(true);
@@ -74,8 +74,15 @@ export function ActivityFeed({ events, live }: { events: EventJson[]; live: bool
             </span>
           )}
         </h2>
-        <span className="text-xs text-zinc-500">
-          {events.length} event{events.length === 1 ? "" : "s"}{problems ? ` · ${problems} warning${problems === 1 ? "" : "s"}` : ""}
+        <span className="flex items-center gap-3 text-xs text-zinc-500">
+          <span>
+            {events.length} event{events.length === 1 ? "" : "s"}{problems ? ` · ${problems} warning${problems === 1 ? "" : "s"}` : ""}
+          </span>
+          {traceUrl && events.length > 0 && (
+            <a href={traceUrl} download className="text-zinc-300 underline-offset-4 hover:text-zinc-100 hover:underline">
+              Download trace
+            </a>
+          )}
         </span>
       </div>
 

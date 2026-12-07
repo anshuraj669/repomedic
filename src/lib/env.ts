@@ -14,6 +14,12 @@ const EnvSchema = z.object({
   /** Path to a Chromium executable for the accessibility auditor (optional; Playwright default otherwise). */
   CHROMIUM_PATH: z.string().optional(),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+  /** Max total model spend (USD) across runs started in the last 24 hours. 0 = no limit. Protects a public demo. */
+  DAILY_BUDGET_USD: z.coerce.number().min(0).default(0),
+  /** Lets the owner bypass the public-demo limits by sending it as the x-repomedic-admin header (or ?admin= in the UI). */
+  ADMIN_TOKEN: z.string().optional(),
+  /** Pin a run on the home page. Defaults to the most complete recent successful run. */
+  FEATURED_RUN_ID: z.string().uuid().optional().or(z.literal("")),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -30,4 +36,21 @@ export function allowedOwners(): string[] {
     .ALLOWED_OWNERS.split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/**
+ * Whether visitors may open pull requests. Read straight from process.env (not env()) so the page can
+ * check it without a database URL. Set PUBLIC_PRS=false on a public demo.
+ */
+export function publicPrsAllowed(): boolean {
+  return (process.env.PUBLIC_PRS ?? "true").toLowerCase() !== "false";
+}
+
+/** Constant-time check of the admin token. */
+export function isAdmin(token: string | null | undefined): boolean {
+  const expected = process.env.ADMIN_TOKEN;
+  if (!expected || !token || token.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < token.length; i++) diff |= token.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
 }

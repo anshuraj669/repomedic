@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { CrossCheck } from "@/lib/types";
-import type { TaskJson } from "./run-view";
+import type { EventJson, TaskJson } from "./run-view";
 import { StatusBadge } from "./status-badge";
 import { DiffView } from "./diff-view";
 
@@ -34,7 +34,7 @@ const ACCENT: Record<string, string> = {
   verifying: "border-l-violet-400",
 };
 
-export function TaskCard({ task }: { task: TaskJson }) {
+export function TaskCard({ task, events = [] }: { task: TaskJson; events?: EventJson[] }) {
   const [open, setOpen] = useState(false);
   const ev = task.evidence;
   const plan = task.plan;
@@ -184,10 +184,55 @@ export function TaskCard({ task }: { task: TaskJson }) {
                 {ev.summary && <pre className="whitespace-pre-wrap rounded-lg bg-zinc-950/60 p-3 text-xs text-zinc-300">{ev.summary}</pre>}
               </section>
             )}
+            {events.length > 0 && <TaskTrace events={events} />}
             {task.diff && <DiffView diff={task.diff} />}
           </div>
         )}
       </div>
     </article>
+  );
+}
+
+const TRACE_TONE: Record<string, string> = {
+  info: "text-zinc-300",
+  success: "text-emerald-300",
+  warn: "text-amber-200",
+  error: "text-rose-300",
+};
+
+/** This task's own events, timed from its start: every tool call, check, rejection and repair. */
+function TaskTrace({ events }: { events: EventJson[] }) {
+  const start = new Date(events[0].createdAt).getTime();
+  const end = new Date(events[events.length - 1].createdAt).getTime();
+  const fmt = (ms: number) => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return `+${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  return (
+    <section className="space-y-2">
+      <h4 className="font-medium">
+        Trace <span className="font-normal text-zinc-400">· {events.length} steps · {fmt(end - start).slice(1)}</span>
+      </h4>
+      <ol className="max-h-80 space-y-1 overflow-auto rounded-lg bg-zinc-950/60 p-3 font-mono text-xs">
+        {events.map((e) => {
+          const [first, ...rest] = e.message.split("\n");
+          return (
+            <li key={e.id} className="flex gap-3 leading-5">
+              <span className="shrink-0 tabular-nums text-zinc-600">{fmt(new Date(e.createdAt).getTime() - start)}</span>
+              <span className="min-w-0">
+                <span className="text-zinc-500">{e.agent}</span>{" "}
+                <span className={`break-words ${TRACE_TONE[e.level] ?? "text-zinc-300"}`}>{first}</span>
+                {rest.length > 0 && (
+                  <details className="mt-0.5">
+                    <summary className="cursor-pointer text-zinc-500">{rest.length} more lines</summary>
+                    <pre className="whitespace-pre-wrap break-words text-zinc-400">{rest.join("\n")}</pre>
+                  </details>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

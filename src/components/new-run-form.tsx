@@ -1,13 +1,21 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { looksLikeRepo } from "@/lib/format";
 
 const DEMO_REPO = process.env.NEXT_PUBLIC_DEMO_REPO ?? "";
 
-export function NewRunForm() {
+export function NewRunForm({ publicPrs = true }: { publicPrs?: boolean }) {
   const router = useRouter();
+  // The owner can lift the public-demo limits by opening the page with ?admin=<ADMIN_TOKEN>.
+  const [adminKey, setAdminKey] = useState<string | null>(null);
+  useEffect(() => {
+    // Read after mount: the URL isn't available during server rendering.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAdminKey(new URLSearchParams(window.location.search).get("admin"));
+  }, []);
+  const prsLocked = !publicPrs && !adminKey;
   const [repoUrl, setRepoUrl] = useState(DEMO_REPO);
   const [agents, setAgents] = useState({ deps: true, a11y: true, docs: true });
   const [maxUpgrades, setMaxUpgrades] = useState(2);
@@ -29,8 +37,8 @@ export function NewRunForm() {
     try {
       const res = await fetch("/api/runs", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ repoUrl, options: { agents, maxUpgrades, openPullRequests } }),
+        headers: { "content-type": "application/json", ...(adminKey ? { "x-repomedic-admin": adminKey } : {}) },
+        body: JSON.stringify({ repoUrl, options: { agents, maxUpgrades, openPullRequests: openPullRequests && !prsLocked } }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not start the run");
@@ -125,17 +133,24 @@ export function NewRunForm() {
         </div>
         <div className="space-y-2">
           <span className="block text-sm font-medium text-zinc-200" aria-hidden>Output</span>
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm hover:border-zinc-700">
+          <label
+            className={`flex items-start gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm ${prsLocked ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:border-zinc-700"}`}
+          >
             <input
               type="checkbox"
-              checked={openPullRequests}
+              checked={openPullRequests && !prsLocked}
+              disabled={prsLocked}
               onChange={(e) => setOpenPullRequests(e.target.checked)}
               aria-describedby="pr-help"
               className="mt-0.5 h-4 w-4 accent-emerald-400"
             />
             <span>
               Open pull requests
-              <span id="pr-help" className="block text-xs text-zinc-500">Verified changes only. Off: results stay on this page.</span>
+              <span id="pr-help" className="block text-xs text-zinc-500">
+                {prsLocked
+                  ? "Off on this public demo. Diffs and Evidence Reports still appear here."
+                  : "Verified changes only. Off: results stay on this page."}
+              </span>
             </span>
           </label>
         </div>

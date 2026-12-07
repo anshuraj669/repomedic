@@ -1,7 +1,7 @@
-import { desc, inArray, sql as dsql } from "drizzle-orm";
+import { desc, gt, inArray, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
-import { allowedOwners } from "@/lib/env";
+import { allowedOwners, env, isAdmin, publicPrsAllowed } from "@/lib/env";
 import { getRepoInfo, parseRepoUrl } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +47,11 @@ export async function POST(request: Request) {
   const parsed = parseRepoUrl(body.data.repoUrl);
   if (!parsed) return Response.json({ error: "Enter a GitHub repository URL like https://github.com/owner/repo" }, { status: 400 });
 
+  const admin = isAdmin(request.headers.get("x-repomedic-admin"));
+  const options = { ...body.data.options };
+  // On a public demo, visitors' runs show their results here but never open pull requests.
+  if (!publicPrsAllowed() && !admin) options.openPullRequests = false;
+
   const allow = allowedOwners();
   if (allow.length && !allow.includes(parsed.owner.toLowerCase())) {
     return Response.json(
@@ -63,6 +68,22 @@ export async function POST(request: Request) {
     return Response.json({ error: "RepoMedic is busy with other runs. Try again in a few minutes." }, { status: 429 });
   }
 
+  const dailyCap = env().DAILY_BUDGET_USD;
+  if (dailyCap > 0 && !admin) {
+    const [{ spent }] = await db
+      .select({ spent: dsql<number>`coalesce(sum(${schema.runs.costUsd}), 0)::float` })
+      .from(schema.runs)
+      .where(gt(schema.runs.createdAt, dsql`now() - interval '24 hours'`));
+    if (spent >= dailyCap) {
+      return Response.json(
+        {
+          error: `This demo's daily model budget ($${dailyCap.toFixed(2)}) is used up. Open the featured run below to see a complete one, or try again tomorrow.`,
+        },
+        { status: 429 },
+      );
+    }
+  }
+
   try {
     await getRepoInfo(parsed.owner, parsed.repo);
   } catch {
@@ -76,7 +97,7 @@ export async function POST(request: Request) {
       owner: parsed.owner,
       repo: parsed.repo,
       branch: body.data.branch ?? null,
-      options: body.data.options,
+      options,
     })
     .returning({ id: schema.runs.id });
   return Response.json({ id: run.id }, { status: 201 });
