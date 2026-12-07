@@ -150,7 +150,7 @@ export class Workspace {
           : scripts.test && !/no test specified/.test(scripts.test)
             ? "npm test"
             : null,
-      start: file.start !== undefined ? file.start : scripts.start ? "npm start" : null,
+      start: file.start !== undefined ? file.start : detectStart(pkg ?? {}),
       port: file.port,
       routes: file.routes ?? ["/"],
       docs,
@@ -168,4 +168,18 @@ export class Workspace {
 
 export async function cleanupRun(runId: string) {
   await fs.rm(path.join(env().WORK_DIR, runId), { recursive: true, force: true });
+}
+
+/**
+ * How to serve the built app on $PORT for the accessibility audit, when `.repomedic.json` doesn't say.
+ * Vite apps usually have no `start` script (and `vite` alone is the dev server on a fixed port), so they
+ * are served with `vite preview` on the port the auditor picks.
+ */
+export function detectStart(pkg: Record<string, unknown>): string | null {
+  const scripts = (pkg.scripts ?? {}) as Record<string, string>;
+  const deps = { ...((pkg.dependencies ?? {}) as object), ...((pkg.devDependencies ?? {}) as object) } as Record<string, string>;
+  const startIsDevServer = /^\s*vite(\s|$)/.test(scripts.start ?? "");
+  if (deps.vite && (!scripts.start || startIsDevServer)) return "npx vite preview --host 127.0.0.1 --port $PORT --strictPort";
+  if (scripts.start) return "npm start";
+  return null;
 }

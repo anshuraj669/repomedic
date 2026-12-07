@@ -1,0 +1,14 @@
+[
+  { "repo": "CodingGarden/react-ts-starter" },
+  { "repo": "mirayavandiepen/excalidraw-clone" },
+  { "repo": "nsdonato/front-invoices" },
+  { "repo": "miyasan31/vite-react-tailwind-starter" },
+  { "repo": "alim1496/react-simple-clock" },
+  { "repo": "typicode/xv" },
+  { "repo": "CodelyTV/typescript-api-skeleton" },
+  { "repo": "gmrchk/cli-testing-library" },
+  { "repo": "takuyadev/node-express-typescript" },
+  { "repo": "bradgarropy/plop-generator-react-component" },
+  { "repo": "LivioAlvarenga/API-Rest-Node-SOLID" },
+  { "repo": "robin-thomas/serverless-aws-secrets" }
+]
