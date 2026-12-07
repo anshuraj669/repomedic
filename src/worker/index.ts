@@ -3,7 +3,7 @@ import { env } from "@/lib/env";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { db, sql } from "@/lib/db";
 import { closeBrowser } from "@/verify/a11y";
-import { claimNextRun, heartbeat, reapStaleRuns, WORKER_ID } from "./queue";
+import { claimNextRun, enqueueDueSchedules, heartbeat, reapStaleRuns, WORKER_ID } from "./queue";
 
 const POLL_MS = 2000;
 let stopping = false;
@@ -43,6 +43,12 @@ async function main() {
   const reaped = await reapStaleRuns();
   if (reaped) console.log(`marked ${reaped} stale run(s) as failed`);
   setInterval(() => reapStaleRuns().catch(() => {}), 60_000).unref();
+  const tickSchedules = () =>
+    enqueueDueSchedules()
+      .then((ids) => ids.length && console.log(`queued ${ids.length} scheduled run(s)`))
+      .catch((err) => console.error("schedule tick failed", err));
+  void tickSchedules();
+  setInterval(tickSchedules, 60_000).unref();
   console.log(`RepoMedic worker ${WORKER_ID} started with ${WORKER_CONCURRENCY} slot(s)`);
   await Promise.all(Array.from({ length: WORKER_CONCURRENCY }, (_, i) => loop(i)));
 }

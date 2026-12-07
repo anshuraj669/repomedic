@@ -1,6 +1,7 @@
 import { NewRunForm } from "@/components/new-run-form";
 import { RecentRuns } from "@/components/recent-runs";
 import { FeaturedRun } from "@/components/featured-run";
+import { SchedulesList } from "@/components/schedules-list";
 import { publicPrsAllowed } from "@/lib/env";
 
 // Reads the database (featured run) and runtime settings on each request.
@@ -44,6 +45,7 @@ export default function Home() {
         <NewRunForm publicPrs={publicPrsAllowed()} />
       </section>
       <FeaturedRun />
+      <SchedulesList />
       <RecentRuns />
     </div>
   );

@@ -20,6 +20,7 @@ export function NewRunForm({ publicPrs = true }: { publicPrs?: boolean }) {
   const [agents, setAgents] = useState({ deps: true, a11y: true, docs: true });
   const [maxUpgrades, setMaxUpgrades] = useState(2);
   const [openPullRequests, setOpenPullRequests] = useState(true);
+  const [repeatHours, setRepeatHours] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -42,6 +43,20 @@ export function NewRunForm({ publicPrs = true }: { publicPrs?: boolean }) {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not start the run");
+      if (repeatHours && adminKey) {
+        // This run happens now; the schedule takes over from the next interval.
+        const sched = await fetch("/api/schedules", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-repomedic-admin": adminKey },
+          body: JSON.stringify({
+            repoUrl,
+            intervalHours: repeatHours,
+            startAt: new Date(Date.now() + repeatHours * 3_600_000).toISOString(),
+            options: { agents, maxUpgrades, openPullRequests },
+          }),
+        });
+        if (!sched.ok) throw new Error((await sched.json().catch(() => ({}))).error ?? "The run started, but the schedule could not be saved");
+      }
       router.push(`/runs/${body.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -155,6 +170,24 @@ export function NewRunForm({ publicPrs = true }: { publicPrs?: boolean }) {
           </label>
         </div>
       </div>
+
+      {adminKey && (
+        <div className="space-y-2">
+          <label htmlFor="repeat" className="block text-sm font-medium text-zinc-200">Repeat</label>
+          <select
+            id="repeat"
+            value={repeatHours}
+            onChange={(e) => setRepeatHours(Number(e.target.value))}
+            aria-describedby="repeat-help"
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
+          >
+            <option value={0}>Run once</option>
+            <option value={24}>Every day</option>
+            <option value={168}>Every week</option>
+          </select>
+          <p id="repeat-help" className="text-xs text-zinc-500">Runs now, then on its own at this interval. Owner only.</p>
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{error}</p>

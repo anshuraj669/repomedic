@@ -37,3 +37,41 @@ export async function reapStaleRuns(staleAfterSeconds = 180): Promise<number> {
     RETURNING id`;
   return rows.length;
 }
+
+/**
+ * Turns due schedules into queued runs. Safe to call from several workers at once: due rows are
+ * locked with SKIP LOCKED inside one transaction, so each due schedule produces at most one run.
+ * A schedule whose repository already has a queued or running run is just moved forward.
+ */
+export async function enqueueDueSchedules(): Promise<string[]> {
+  return sql.begin(async (tx) => {
+    const due = await tx<
+      { id: string; repo_url: string; owner: string; repo: string; branch: string | null; options: unknown; interval_hours: number }[]
+    >`
+      SELECT id, repo_url, owner, repo, branch, options, interval_hours FROM schedules
+      WHERE enabled AND next_run_at <= now()
+      ORDER BY next_run_at
+      FOR UPDATE SKIP LOCKED
+      LIMIT 20`;
+    const created: string[] = [];
+    for (const s of due) {
+      const busy = await tx`
+        SELECT 1 FROM runs WHERE owner = ${s.owner} AND repo = ${s.repo} AND status IN ('queued', 'running') LIMIT 1`;
+      let runId: string | null = null;
+      if (!busy.length) {
+        const [row] = await tx<{ id: string }[]>`
+          INSERT INTO runs (repo_url, owner, repo, branch, options, schedule_id)
+          VALUES (${s.repo_url}, ${s.owner}, ${s.repo}, ${s.branch}, ${JSON.stringify(s.options)}::jsonb, ${s.id})
+          RETURNING id`;
+        runId = row.id;
+        created.push(runId);
+      }
+      await tx`
+        UPDATE schedules
+        SET next_run_at = now() + make_interval(hours => ${s.interval_hours}),
+            last_run_id = coalesce(${runId}::uuid, last_run_id)
+        WHERE id = ${s.id}`;
+    }
+    return created;
+  });
+}

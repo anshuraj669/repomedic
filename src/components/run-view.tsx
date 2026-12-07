@@ -129,6 +129,7 @@ export function RunView({ id }: { id: string }) {
                 </>
               )}
               {" · "}started <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>
+              {run.scheduleId && " by a schedule"}
             </p>
           </div>
           <div className="flex items-center gap-3">

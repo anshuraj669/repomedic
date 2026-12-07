@@ -8,6 +8,7 @@ import {
   bigserial,
   doublePrecision,
   index,
+  boolean,
 } from "drizzle-orm/pg-core";
 import type { RunOptions, Baseline, TaskPlan, Evidence } from "@/lib/types";
 
@@ -37,8 +38,29 @@ export const runs = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** Set when the run was started by a schedule rather than by a person. */
+    scheduleId: uuid("schedule_id"),
   },
   (t) => [index("runs_status_idx").on(t.status, t.createdAt)],
+);
+
+/** Recurring maintenance: the worker turns each due schedule into a queued run. */
+export const schedules = pgTable(
+  "schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    repoUrl: text("repo_url").notNull(),
+    owner: text("owner").notNull(),
+    repo: text("repo").notNull(),
+    branch: text("branch"),
+    options: jsonb("options").$type<RunOptions>().notNull(),
+    intervalHours: integer("interval_hours").notNull().default(168),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull().defaultNow(),
+    enabled: boolean("enabled").notNull().default(true),
+    lastRunId: uuid("last_run_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("schedules_due_idx").on(t.enabled, t.nextRunAt)],
 );
 
 export const tasks = pgTable(
@@ -91,3 +113,4 @@ export const events = pgTable(
 export type Run = typeof runs.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type RunEvent = typeof events.$inferSelect;
+export type Schedule = typeof schedules.$inferSelect;

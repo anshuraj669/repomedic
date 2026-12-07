@@ -13,6 +13,7 @@ interface RunRow {
   phase: string;
   costUsd: number;
   createdAt: string;
+  scheduled?: boolean;
   passed: number;
   total: number;
 }
@@ -88,6 +89,9 @@ export function RecentRuns() {
                     )}
                     <span aria-hidden>·</span>
                     <span>${r.costUsd.toFixed(2)}</span>
+                    {r.scheduled && (
+                      <span className="rounded border border-zinc-700 px-1.5 text-[10px] uppercase tracking-wide text-zinc-400">scheduled</span>
+                    )}
                   </span>
                 </span>
                 <StatusBadge status={r.status} label={r.status === "running" ? r.phase : undefined} />

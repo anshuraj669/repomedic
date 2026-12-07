@@ -17,7 +17,7 @@ import { asc, eq, sql as dsql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { db, schema, sql } from "@/lib/db";
 import { executeRun, MAX_ATTEMPTS } from "@/agents/orchestrator";
-import { claimNextRun, reapStaleRuns } from "@/worker/queue";
+import { claimNextRun, enqueueDueSchedules, reapStaleRuns } from "@/worker/queue";
 import type { RunOptions } from "@/lib/types";
 import {
   createFixture,
@@ -64,7 +64,7 @@ describe.skipIf(!TEST_DB)("orchestrator (integration)", () => {
     await sql.end({ timeout: 5 });
   });
   beforeEach(async () => {
-    await db.execute(dsql`TRUNCATE runs CASCADE`);
+    await db.execute(dsql`TRUNCATE runs, schedules CASCADE`);
     fx = await createFixture();
   });
   afterEach(() => fx.cleanup());
@@ -218,6 +218,58 @@ describe.skipIf(!TEST_DB)("orchestrator (integration)", () => {
     const { run } = await load(runId);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/No package\.json/);
+  });
+
+  describe("schedules", () => {
+    async function newSchedule(nextRunAt: Date, enabled = true) {
+      const [s] = await db
+        .insert(schema.schedules)
+        .values({ repoUrl: "https://github.com/acme/app", owner: "acme", repo: "app", options: opts({ docs: true }), intervalHours: 168, nextRunAt, enabled })
+        .returning();
+      return s;
+    }
+
+    it("turns a due schedule into exactly one queued run, even when two workers tick at once", async () => {
+      const s = await newSchedule(new Date(Date.now() - 60_000));
+      const [a, b] = await Promise.all([enqueueDueSchedules(), enqueueDueSchedules()]);
+      const created = [...a, ...b];
+      expect(created).toHaveLength(1);
+
+      const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, created[0]));
+      expect(run.status).toBe("queued");
+      expect(run.scheduleId).toBe(s.id);
+      expect(run.options.agents.docs).toBe(true);
+
+      const [after] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, s.id));
+      expect(after.lastRunId).toBe(created[0]);
+      const hoursAhead = (after.nextRunAt.getTime() - Date.now()) / 3_600_000;
+      expect(hoursAhead).toBeGreaterThan(167);
+      expect(hoursAhead).toBeLessThan(169);
+    });
+
+    it("ignores schedules that are paused or not yet due", async () => {
+      await newSchedule(new Date(Date.now() + 3_600_000));
+      await newSchedule(new Date(Date.now() - 60_000), false);
+      expect(await enqueueDueSchedules()).toEqual([]);
+    });
+
+    it("skips a turn rather than stacking runs while the repository is still being worked on", async () => {
+      await newRun(opts({ docs: true })); // acme/app is already running
+      const s = await newSchedule(new Date(Date.now() - 60_000));
+      expect(await enqueueDueSchedules()).toEqual([]);
+      const [after] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, s.id));
+      expect(after.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it("a scheduled run goes through the same pipeline as a manual one", async () => {
+      await newSchedule(new Date(Date.now() - 60_000));
+      const [runId] = await enqueueDueSchedules();
+      expect(await claimNextRun()).toBe(runId);
+      await executeRun(runId, testDeps(fx, { agent: fixReadme }));
+      const { run, tasks } = await load(runId);
+      expect(run.status).toBe("succeeded");
+      expect(tasks[0].status).toBe("passed");
+    });
   });
 
   describe("work queue", () => {

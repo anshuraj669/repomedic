@@ -30,6 +30,7 @@ export async function GET() {
       phase: schema.runs.phase,
       costUsd: schema.runs.costUsd,
       createdAt: schema.runs.createdAt,
+      scheduled: dsql<boolean>`${schema.runs.scheduleId} IS NOT NULL`,
       passed: dsql<number>`(SELECT count(*)::int FROM tasks t WHERE t.run_id = runs.id AND t.status = 'passed')`,
       total: dsql<number>`(SELECT count(*)::int FROM tasks t WHERE t.run_id = runs.id)`,
     })
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
   if (!publicPrsAllowed() && !admin) options.openPullRequests = false;
 
   const allow = allowedOwners();
-  if (allow.length && !allow.includes(parsed.owner.toLowerCase())) {
+  if (allow.length && !admin && !allow.includes(parsed.owner.toLowerCase())) {
     return Response.json(
       { error: `This deployment only runs on repositories owned by: ${allow.join(", ")}. Fork the demo repo or self-host to try your own.` },
       { status: 403 },
